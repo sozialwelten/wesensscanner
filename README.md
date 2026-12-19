@@ -1,5 +1,7 @@
 # Wesensscanner
 
+<img src="data/bildschirmfoto.png" width="300" alt="Wesensscanner auf dem FuriPhone mit einem Wesensprofil">
+
 Eine kleine Spaß-App für Linux-Phones. Ein Knopfdruck „scannt“ das Gegenüber: Ein Radar dreht sich, nerdige Statuszeilen laufen durch, dann erscheint ein Wesensprofil mit einem selbst gezeichneten Pixelwesen, Wesensklasse, Lieblingsfarbe, Gesinnung, Lieblingsprotokoll, Energiequelle, Spezialfähigkeit, Schwachstelle und Kompatibilität. Danach bewertet das Gegenüber, wie genau der Scan war, von 1 bis 10. Die App zählt mit und zeigt den Durchschnitt.
 
 Alles ist Zufall. Es gibt keinen Sensor, die Kamera bleibt aus, und nichts verlässt das Gerät. Die App ist ein Anlass, ins Gespräch zu kommen, etwa darüber, wie es ist, ein Telefon mit Debian und Root-Zugriff zu benutzen. Die Seite „Wie funktioniert das?“ sagt das offen und zeigt Gerät, System, Kernel und den Pfad zum Quelltext.
