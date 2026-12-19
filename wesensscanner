@@ -8,7 +8,11 @@ import math
 import os
 import platform
 import random
+import shutil
+import struct
+import subprocess
 import time
+import wave
 
 import gi
 
@@ -18,6 +22,11 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 APP_ID = "de.sozialwelten.Wesensscanner"
 BEWERTUNGEN = os.path.join(GLib.get_user_data_dir(), "wesensscanner", "bewertungen.json")
+EINSTELLUNGEN = os.path.join(GLib.get_user_data_dir(), "wesensscanner", "einstellungen.json")
+KLAENGE = os.path.join(GLib.get_user_cache_dir(), "wesensscanner")
+KLANGVERSION = "1"
+RATE = 22050
+PENTATONIK = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51]
 
 TEXT = {
     "de": {
@@ -54,6 +63,8 @@ TEXT = {
         "root_nein": "nicht für diesen Benutzer",
         "quelle": "Quelltext",
         "sprache": "EN",
+        "ton_an": "Ton ausschalten",
+        "ton_aus": "Ton einschalten",
     },
     "en": {
         "titel": "Creature Scanner",
@@ -89,6 +100,8 @@ TEXT = {
         "root_nein": "not for this user",
         "quelle": "Source code",
         "sprache": "DE",
+        "ton_an": "Mute sound",
+        "ton_aus": "Unmute sound",
     },
 }
 
@@ -268,6 +281,126 @@ def bewertung_speichern(wert):
     return liste
 
 
+def json_laden(pfad, vorgabe):
+    try:
+        with open(pfad) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return vorgabe
+
+
+def json_speichern(pfad, daten):
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    with open(pfad, "w") as f:
+        json.dump(daten, f, indent=1)
+
+
+# Klänge: alle im Programm erzeugt, aus Sinustönen und etwas Rauschen
+def welle(freq, dauer, lautstaerke=0.4, bis=None, abklingen=6.0, obertoene=0.0):
+    n = int(RATE * dauer)
+    werte = []
+    phase = 0.0
+    for i in range(n):
+        anteil = i / n
+        f = freq if bis is None else freq + (bis - freq) * anteil
+        phase += 2 * math.pi * f / RATE
+        s = math.sin(phase) + obertoene * math.sin(3 * phase) / 3
+        huelle = math.exp(-abklingen * anteil) * min(1.0, i / (RATE * 0.005))
+        werte.append(lautstaerke * huelle * s)
+    return werte
+
+
+def stille(dauer):
+    return [0.0] * int(RATE * dauer)
+
+
+def mischen(a, b, versatz=0.0):
+    start = int(RATE * versatz)
+    ergebnis = a + [0.0] * max(0, start + len(b) - len(a))
+    for i, v in enumerate(b):
+        ergebnis[start + i] += v
+    return ergebnis
+
+
+def wav_schreiben(pfad, werte):
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    daten = b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32000)) for v in werte)
+    with wave.open(pfad, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(daten)
+
+
+def klang_ping():
+    ton = welle(1320, 0.45, 0.5, abklingen=7)
+    return mischen(ton, [v * 0.35 for v in ton], 0.14)
+
+
+def klang_surren():
+    n = int(RATE * SCANDAUER)
+    werte = []
+    phase = 0.0
+    for i in range(n):
+        anteil = i / n
+        phase += 2 * math.pi * (110 + 330 * anteil) / RATE
+        tremolo = 0.6 + 0.4 * math.sin(2 * math.pi * 7 * i / RATE)
+        huelle = min(1.0, anteil * 6, (1 - anteil) * 10)
+        rauschen = random.uniform(-1, 1) * 0.15
+        werte.append(0.18 * huelle * tremolo * (math.sin(phase) + 0.3 * math.sin(2 * phase) + rauschen))
+    return werte
+
+
+def klang_piep():
+    return welle(880, 0.09, 0.4, abklingen=3)
+
+
+def klang_fanfare():
+    werte = []
+    for f, d in ((523.25, 0.1), (659.25, 0.1), (783.99, 0.1), (1046.50, 0.35)):
+        werte += welle(f, d, 0.4, abklingen=2, obertoene=0.5)
+    return werte
+
+
+def klang_antwort():
+    akkord = welle(440.00, 1.2, 0.25, abklingen=3)
+    akkord = mischen(akkord, welle(554.37, 1.2, 0.25, abklingen=3), 0.08)
+    return mischen(akkord, welle(659.25, 1.2, 0.25, abklingen=3), 0.16)
+
+
+def klang_melodie():
+    """Kleiner Roboter: fünf bis acht Töne, manche gleiten."""
+    werte = []
+    for _ in range(random.randint(5, 8)):
+        f = random.choice(PENTATONIK)
+        werte += welle(f, random.choice((0.07, 0.09, 0.12)), 0.35,
+                       bis=f * random.choice((1, 1, 1.5, 0.75)), abklingen=2.5, obertoene=0.6)
+        if random.random() < 0.3:
+            werte += stille(0.03)
+    return werte
+
+
+FESTE_KLAENGE = {"ping": klang_ping, "surren": klang_surren, "piep": klang_piep,
+                 "fanfare": klang_fanfare, "antwort": klang_antwort}
+
+
+def klangdatei(name):
+    return os.path.join(KLAENGE, f"{name}-{KLANGVERSION}.wav")
+
+
+def klaenge_vorbereiten():
+    for name, erzeuger in FESTE_KLAENGE.items():
+        if not os.path.exists(klangdatei(name)):
+            wav_schreiben(klangdatei(name), erzeuger())
+
+
+def abspielen(pfad):
+    for befehl in (["paplay"], ["pw-play"], ["aplay", "-q"]):
+        if shutil.which(befehl[0]):
+            subprocess.Popen(befehl + [pfad], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+
+
 def systemangaben():
     geraet = "?"
     for pfad in ("/proc/device-tree/model", "/sys/firmware/devicetree/base/model"):
@@ -302,9 +435,15 @@ class Fenster(Adw.ApplicationWindow):
         self.tick = None
         self.scan_beginn = 0.0
         self.winkel = 0.0
+        self.umlauf = 0
         self.punkte = []
+        self.einstellungen = json_laden(EINSTELLUNGEN, {})
+        self.ton = self.einstellungen.get("ton", True)
+        klaenge_vorbereiten()
 
         self.titel = Adw.WindowTitle()
+        self.knopf_ton = Gtk.Button()
+        self.knopf_ton.connect("clicked", self.ton_wechseln)
         self.knopf_sprache = Gtk.Button()
         self.knopf_sprache.connect("clicked", self.sprache_wechseln)
         self.knopf_info = Gtk.Button(icon_name="help-about-symbolic")
@@ -313,6 +452,7 @@ class Fenster(Adw.ApplicationWindow):
         kopf = Adw.HeaderBar(title_widget=self.titel)
         kopf.pack_start(self.knopf_sprache)
         kopf.pack_end(self.knopf_info)
+        kopf.pack_end(self.knopf_ton)
 
         self.inhalt = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         rahmen = Adw.ToolbarView()
@@ -339,6 +479,21 @@ class Fenster(Adw.ApplicationWindow):
         self.sprache = "en" if self.sprache == "de" else "de"
         self.zeige(self.ansicht)
 
+    def ton_wechseln(self, *_):
+        self.ton = not self.ton
+        self.einstellungen["ton"] = self.ton
+        json_speichern(EINSTELLUNGEN, self.einstellungen)
+        self.tonknopf_setzen()
+
+    def tonknopf_setzen(self):
+        self.knopf_ton.set_icon_name("audio-volume-high-symbolic" if self.ton
+                                     else "audio-volume-muted-symbolic")
+        self.knopf_ton.set_tooltip_text(self.t("ton_an") if self.ton else self.t("ton_aus"))
+
+    def spiele(self, name):
+        if self.ton:
+            abspielen(klangdatei(name))
+
     def zeige(self, ansicht):
         if self.tick is not None:
             self.inhalt.remove_tick_callback(self.tick)
@@ -348,6 +503,7 @@ class Fenster(Adw.ApplicationWindow):
         self.titel.set_subtitle(self.t("untertitel"))
         self.knopf_sprache.set_label(self.t("sprache"))
         self.knopf_info.set_tooltip_text(self.t("info"))
+        self.tonknopf_setzen()
         self.knopf_sprache.set_sensitive(ansicht != "scan")
         self.knopf_info.set_sensitive(ansicht != "scan")
         getattr(self, "ansicht_" + ansicht)()
@@ -378,6 +534,14 @@ class Fenster(Adw.ApplicationWindow):
         p = self.profil
         box = self.spalte()
         name_de, name_en, hexwert = FARBEN[p["farbe"]]
+        if not p.get("klang_gespielt"):
+            p["klang_gespielt"] = True
+            if p["kompatibel"] == 42:
+                self.spiele("antwort")
+            elif self.ton:
+                melodie = os.path.join(KLAENGE, "melodie.wav")
+                wav_schreiben(melodie, klang_melodie())
+                abspielen(melodie)
 
         wesen = Gtk.DrawingArea(content_width=168, content_height=192, halign=Gtk.Align.CENTER)
         wesen.set_draw_func(self.wesen_zeichnen)
@@ -469,12 +633,19 @@ class Fenster(Adw.ApplicationWindow):
         self.profil = neues_profil()
         self.punkte = [(random.uniform(0, 2 * math.pi), random.uniform(0.2, 0.9))
                        for _ in range(5)]
+        self.umlauf = 0
+        self.spiele("surren")
+        self.spiele("ping")
         self.zeige("scan")
 
     def scan_schritt(self, widget, uhr):
         vergangen = time.monotonic() - self.scan_beginn
         anteil = min(vergangen / SCANDAUER, 1.0)
         self.winkel = vergangen * 4.0
+        umlauf = int(self.winkel // (2 * math.pi))
+        if umlauf > self.umlauf:
+            self.umlauf = umlauf
+            self.spiele("ping")
         self.fortschritt.set_fraction(anteil)
         nr = min(int(anteil * len(SCANZEILEN)), len(SCANZEILEN) - 1)
         self.scanzeile.set_label(self.w(SCANZEILEN[nr]))
@@ -487,6 +658,7 @@ class Fenster(Adw.ApplicationWindow):
 
     def bewerten(self, knopf, wert):
         self.profil["bewertung"] = wert
+        self.spiele("fanfare" if wert == 10 else "piep")
         bewertung_speichern(wert)
         self.bewertung_zeigen(wert)
 
