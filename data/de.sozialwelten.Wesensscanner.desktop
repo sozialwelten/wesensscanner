@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Wesensscanner
+Name[en]=Creature Scanner
+Comment=Scannt Dein Gegenüber. Alles Zufall.
+Comment[en]=Scans the person in front of you. Pure chance.
+Exec=wesensscanner
+Icon=de.sozialwelten.Wesensscanner
+Terminal=false
+Categories=Game;
+StartupNotify=true
+X-Purism-FormFactor=Workstation;Mobile;

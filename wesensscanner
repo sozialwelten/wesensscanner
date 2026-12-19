@@ -1,0 +1,599 @@
+#!/usr/bin/env python3
+# Wesensscanner: scannt das Gegenüber und würfelt ein Wesensprofil. Alles Zufall.
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+import grp
+import json
+import math
+import os
+import platform
+import random
+import time
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+APP_ID = "de.sozialwelten.Wesensscanner"
+BEWERTUNGEN = os.path.join(GLib.get_user_data_dir(), "wesensscanner", "bewertungen.json")
+
+TEXT = {
+    "de": {
+        "titel": "Wesensscanner",
+        "untertitel": "läuft auf einem Linux-Phone",
+        "start_hinweis": "Richte das Phone auf Dein Gegenüber\nund drück den Knopf.",
+        "scannen": "Gegenüber scannen",
+        "erneut": "Nächstes Gegenüber",
+        "klasse": "Wesensklasse",
+        "farbe": "Lieblingsfarbe",
+        "gesinnung": "Gesinnung",
+        "protokoll": "Lieblingsprotokoll",
+        "energie": "Energiequelle",
+        "faehigkeit": "Spezialfähigkeit",
+        "schwaeche": "Schwachstelle",
+        "kompatibel": "Kompatibilität mit mir",
+        "antwort42": "Die Antwort auf alles.",
+        "frage": "Wie genau war der Scan?",
+        "schnitt": "Durchschnitt aus {n} Bewertungen: {s}",
+        "info": "Wie funktioniert das?",
+        "zurueck": "Zurück",
+        "info_text": (
+            "Ehrlich gesagt: Der Scan ist reiner Zufall. Kein Sensor, keine Kamera, "
+            "keine Daten, nichts verlässt das Gerät.\n\n"
+            "Spannend ist das Telefon. Das ist ein FuriPhone FLX1s mit FuriOS, also "
+            "Debian. Diese App ist ein Python-Skript mit GTK, und ich habe Root-Zugriff "
+            "auf mein eigenes Telefon. Frag mich gern, wie das im Alltag ist."
+        ),
+        "geraet": "Gerät",
+        "system": "System",
+        "kernel": "Kernel",
+        "root": "Root",
+        "root_ja": "ja, über sudo",
+        "root_nein": "nicht für diesen Benutzer",
+        "quelle": "Quelltext",
+        "sprache": "EN",
+    },
+    "en": {
+        "titel": "Creature Scanner",
+        "untertitel": "running on a Linux phone",
+        "start_hinweis": "Point the phone at the person\nin front of you and press the button.",
+        "scannen": "Scan this person",
+        "erneut": "Next person",
+        "klasse": "Creature class",
+        "farbe": "Favourite colour",
+        "gesinnung": "Alignment",
+        "protokoll": "Favourite protocol",
+        "energie": "Power source",
+        "faehigkeit": "Special ability",
+        "schwaeche": "Weak spot",
+        "kompatibel": "Compatibility with me",
+        "antwort42": "The answer to everything.",
+        "frage": "How accurate was the scan?",
+        "schnitt": "Average of {n} ratings: {s}",
+        "info": "How does this work?",
+        "zurueck": "Back",
+        "info_text": (
+            "Honestly: the scan is pure chance. No sensor, no camera, no data, "
+            "nothing leaves the device.\n\n"
+            "The interesting part is the phone. It is a FuriPhone FLX1s running FuriOS, "
+            "which is Debian. This app is a Python script using GTK, and I have root "
+            "access to my own phone. Ask me what that is like in daily life."
+        ),
+        "geraet": "Device",
+        "system": "System",
+        "kernel": "Kernel",
+        "root": "Root",
+        "root_ja": "yes, via sudo",
+        "root_nein": "not for this user",
+        "quelle": "Source code",
+        "sprache": "DE",
+    },
+}
+
+# Jede Liste: (deutsch, englisch)
+KLASSEN = [
+    ("Freundliche Kreatur", "Friendly Creature"),
+    ("Kreativ-Agent:in", "Creative Agent"),
+    ("Chaos-Katalysator", "Chaos Catalyst"),
+    ("Gemütliches Waldwesen", "Cozy Forest Being"),
+    ("Neugierige Entität", "Curious Entity"),
+    ("Nachtaktive Hackerseele", "Nocturnal Hacker Soul"),
+    ("Verkabelte Fee", "Wired Fairy"),
+    ("Philosophischer Toaster", "Philosophical Toaster"),
+    ("Fediverse-Orakel", "Fediverse Oracle"),
+    ("Lötkolben-Orakel", "Soldering Oracle"),
+    ("Glitzernder Daemon", "Sparkly Daemon"),
+    ("Freundliche Kernel-Panic", "Friendly Kernel Panic"),
+    ("Wandelnder Zettelkasten", "Walking Zettelkasten"),
+    ("Mehrsprachiges Blinklicht", "Multilingual Blinkenlight"),
+]
+
+FARBEN = [
+    ("Mate-Gold", "Mate Gold", "#E8B923"),
+    ("Terminal-Grün", "Terminal Green", "#33FF66"),
+    ("Fediverse-Lila", "Fediverse Purple", "#8C6CFF"),
+    ("Freifunk-Magenta", "Freifunk Magenta", "#E5007D"),
+    ("Lötzinn-Silber", "Solder Silver", "#B8BCC2"),
+    ("Sonnenaufgangs-Rosa", "Sunrise Pink", "#FF8FA3"),
+    ("Neon-Cyan", "Neon Cyan", "#00E5FF"),
+    ("Rost-Orange", "Rust Orange", "#D9622B"),
+    ("Tiefsee-Blau", "Deep Sea Blue", "#2F5BD3"),
+    ("Glitch-Pink", "Glitch Pink", "#FF2E93"),
+    ("Moos-Grün", "Moss Green", "#5B8C3A"),
+    ("Platinen-Grün", "Circuit Board Green", "#1F7A4D"),
+]
+
+GESINNUNGEN = [
+    ("Chaotisch gut", "Chaotic good"),
+    ("Rechtschaffen neutral", "Lawful neutral"),
+    ("Neutral gut", "Neutral good"),
+    ("Chaotisch neutral", "Chaotic neutral"),
+    ("Rechtschaffen gemütlich", "Lawful cozy"),
+    ("Chaotisch hydriert", "Chaotic hydrated"),
+    ("Neutral verkabelt", "Neutral wired"),
+]
+
+PROTOKOLLE = [
+    ("IRC", "IRC"),
+    ("ActivityPub", "ActivityPub"),
+    ("Gopher", "Gopher"),
+    ("XMPP", "XMPP"),
+    ("Matrix", "Matrix"),
+    ("Brieftaube nach RFC 1149", "Carrier pigeon, RFC 1149"),
+    ("Morsezeichen", "Morse code"),
+    ("Gemini", "Gemini"),
+    ("Finger", "Finger"),
+    ("Telnet, mutig", "Telnet, bravely"),
+    ("Zettel unter der Tür", "Note under the door"),
+]
+
+ENERGIE = [
+    ("Mate", "Mate"),
+    ("Tschunk", "Tschunk"),
+    ("Grüner Tee", "Green tea"),
+    ("Kaffee mit Hafermilch", "Oat milk coffee"),
+    ("Reine Neugier", "Pure curiosity"),
+    ("Zimtschnecken", "Cinnamon rolls"),
+    ("Eine halbe Tafel Schokolade", "Half a bar of chocolate"),
+    ("Applaus", "Applause"),
+    ("Vier Stunden Schlaf", "Four hours of sleep"),
+]
+
+FAEHIGKEITEN = [
+    ("Findet jeden Bug in fünf Minuten", "Finds any bug in five minutes"),
+    ("Kann Makefiles lesen", "Can read Makefiles"),
+    ("Lötet im Dunkeln", "Solders in the dark"),
+    ("Erklärt Git mit Kuchen", "Explains Git with cake"),
+    ("Spricht fließend Regex", "Speaks fluent regex"),
+    ("Repariert Dinge durch Anstarren", "Fixes things by staring at them"),
+    ("Beendet vim beim ersten Versuch", "Exits vim on the first try"),
+    ("Bringt Fremde zum Reden", "Gets strangers talking"),
+    ("Hat immer ein USB-C-Kabel dabei", "Always carries a USB-C cable"),
+    ("Merkt sich jede IP-Adresse", "Remembers every IP address"),
+]
+
+SCHWAECHEN = [
+    ("Off-by-one bei Verabredungen", "Off-by-one with appointments"),
+    ("Kann an keinem Sticker vorbeigehen", "Cannot walk past a sticker"),
+    ("Tabs gegen Leerzeichen", "Tabs versus spaces"),
+    ("Zu viele offene Tabs", "Too many open tabs"),
+    ("Sagt zu jedem Projekt ja", "Says yes to every project"),
+    ("Schläft nur im Kongress-Rhythmus", "Sleeps on congress time only"),
+    ("Unaufgeräumte Dotfiles", "Messy dotfiles"),
+    ("Schwach bei blinkenden LEDs", "Weak for blinking LEDs"),
+]
+
+SCANZEILEN = [
+    ("Initialisiere Quantensensor …", "Initialising quantum sensor …"),
+    ("Lese /dev/gegenueber …", "Reading /dev/person …"),
+    ("Messe Mate-Pegel …", "Measuring mate level …"),
+    ("Gleiche mit dem Fediverse ab …", "Cross-checking with the fediverse …"),
+    ("Zähle Sticker auf dem Laptop …", "Counting laptop stickers …"),
+    ("Sammle Entropie …", "Gathering entropy …"),
+    ("sudo: Berechtigung erteilt", "sudo: permission granted"),
+    ("Kompiliere Persönlichkeit …", "Compiling personality …"),
+]
+
+ANTWORTEN = [
+    (3, "Kalibriere den Sensor nach. Liegt bestimmt am WLAN.",
+        "Recalibrating the sensor. Must be the Wi-Fi."),
+    (6, "Solide. Für reinen Zufall ziemlich gut.",
+        "Solid. Pretty good for pure chance."),
+    (9, "Der Quantensensor ist beeindruckt.",
+        "The quantum sensor is impressed."),
+    (10, "Ich kenne Dich besser als Du Dich selbst.",
+        "I know you better than you know yourself."),
+]
+
+SCANDAUER = 3.6  # Sekunden
+
+
+def farbe_rgb(hexwert):
+    h = hexwert.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def runde_ecken(cr, x, y, b, h, r):
+    cr.new_sub_path()
+    cr.arc(x + b - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + b - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def neues_wesen():
+    """Pixelwesen 7 x 8, links gewürfelt und nach rechts gespiegelt."""
+    raster = []
+    for zeile in range(8):
+        haelfte = [random.random() < 0.55 for _ in range(4)]
+        raster.append(haelfte + haelfte[2::-1])
+    for zeile in (2, 3):  # Platz für die Augen
+        for spalte in range(7):
+            raster[zeile][spalte] = True
+    return raster
+
+
+def neues_profil():
+    return {
+        "klasse": random.randrange(len(KLASSEN)),
+        "farbe": random.randrange(len(FARBEN)),
+        "gesinnung": random.randrange(len(GESINNUNGEN)),
+        "protokoll": random.randrange(len(PROTOKOLLE)),
+        "energie": random.randrange(len(ENERGIE)),
+        "faehigkeit": random.randrange(len(FAEHIGKEITEN)),
+        "schwaeche": random.randrange(len(SCHWAECHEN)),
+        "kompatibel": random.randint(23, 100),
+        "wesen": neues_wesen(),
+        "bewertung": None,
+    }
+
+
+def bewertungen_laden():
+    try:
+        with open(BEWERTUNGEN) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def bewertung_speichern(wert):
+    liste = bewertungen_laden()
+    liste.append({"bewertung": wert, "zeit": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    os.makedirs(os.path.dirname(BEWERTUNGEN), exist_ok=True)
+    with open(BEWERTUNGEN, "w") as f:
+        json.dump(liste, f, indent=1)
+    return liste
+
+
+def systemangaben():
+    geraet = "?"
+    for pfad in ("/proc/device-tree/model", "/sys/firmware/devicetree/base/model"):
+        try:
+            with open(pfad) as f:
+                geraet = f.read().strip("\x00\n ")
+                break
+        except OSError:
+            pass
+    system = platform.system()
+    try:
+        with open("/etc/os-release") as f:
+            for zeile in f:
+                if zeile.startswith("PRETTY_NAME="):
+                    system = zeile.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    u = platform.uname()
+    try:
+        gruppen = [grp.getgrgid(g).gr_name for g in os.getgroups()]
+    except KeyError:
+        gruppen = []
+    return geraet, system, f"{u.release} {u.machine}", "sudo" in gruppen
+
+
+class Fenster(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, default_width=360, default_height=720)
+        self.sprache = "de" if os.environ.get("LANG", "de").startswith("de") else "en"
+        self.profil = None
+        self.ansicht = "start"
+        self.tick = None
+        self.scan_beginn = 0.0
+        self.winkel = 0.0
+        self.punkte = []
+
+        self.titel = Adw.WindowTitle()
+        self.knopf_sprache = Gtk.Button()
+        self.knopf_sprache.connect("clicked", self.sprache_wechseln)
+        self.knopf_info = Gtk.Button(icon_name="help-about-symbolic")
+        self.knopf_info.connect("clicked", lambda *_: self.zeige("info"))
+
+        kopf = Adw.HeaderBar(title_widget=self.titel)
+        kopf.pack_start(self.knopf_sprache)
+        kopf.pack_end(self.knopf_info)
+
+        self.inhalt = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        rahmen = Adw.ToolbarView()
+        rahmen.add_top_bar(kopf)
+        rahmen.set_content(self.inhalt)
+        self.set_content(rahmen)
+        self.zeige("start")
+
+    # Hilfen
+    def t(self, schluessel):
+        return TEXT[self.sprache][schluessel]
+
+    def w(self, paar):
+        return paar[0] if self.sprache == "de" else paar[1]
+
+    def spalte(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18,
+                      margin_top=18, margin_bottom=24, margin_start=18, margin_end=18)
+        klammer = Adw.Clamp(maximum_size=480, child=box)
+        self.inhalt.set_child(klammer)
+        return box
+
+    def sprache_wechseln(self, *_):
+        self.sprache = "en" if self.sprache == "de" else "de"
+        self.zeige(self.ansicht)
+
+    def zeige(self, ansicht):
+        if self.tick is not None:
+            self.inhalt.remove_tick_callback(self.tick)
+            self.tick = None
+        self.ansicht = ansicht
+        self.titel.set_title(self.t("titel"))
+        self.titel.set_subtitle(self.t("untertitel"))
+        self.knopf_sprache.set_label(self.t("sprache"))
+        self.knopf_info.set_tooltip_text(self.t("info"))
+        self.knopf_sprache.set_sensitive(ansicht != "scan")
+        self.knopf_info.set_sensitive(ansicht != "scan")
+        getattr(self, "ansicht_" + ansicht)()
+
+    # Ansichten
+    def ansicht_start(self):
+        box = self.spalte()
+        box.set_valign(Gtk.Align.CENTER)
+        box.append(self.radar(scannt=False))
+        hinweis = Gtk.Label(label=self.t("start_hinweis"), justify=Gtk.Justification.CENTER)
+        hinweis.add_css_class("dim-label")
+        box.append(hinweis)
+        box.append(self.grosser_knopf(self.t("scannen"), self.scan_starten))
+
+    def ansicht_scan(self):
+        box = self.spalte()
+        box.set_valign(Gtk.Align.CENTER)
+        box.append(self.radar(scannt=True))
+        self.scanzeile = Gtk.Label(label=self.w(SCANZEILEN[0]))
+        self.scanzeile.add_css_class("monospace")
+        box.append(self.scanzeile)
+        self.fortschritt = Gtk.ProgressBar()
+        box.append(self.fortschritt)
+        self.scan_beginn = time.monotonic()
+        self.tick = self.inhalt.add_tick_callback(self.scan_schritt)
+
+    def ansicht_ergebnis(self):
+        p = self.profil
+        box = self.spalte()
+        name_de, name_en, hexwert = FARBEN[p["farbe"]]
+
+        wesen = Gtk.DrawingArea(content_width=168, content_height=192, halign=Gtk.Align.CENTER)
+        wesen.set_draw_func(self.wesen_zeichnen)
+        box.append(wesen)
+
+        klasse = Gtk.Label(label=self.w(KLASSEN[p["klasse"]]), wrap=True,
+                           justify=Gtk.Justification.CENTER)
+        klasse.add_css_class("title-1")
+        box.append(klasse)
+
+        gruppe = Adw.PreferencesGroup()
+        farbzeile = Adw.ActionRow(title=self.t("farbe"),
+                                  subtitle=name_de if self.sprache == "de" else name_en)
+        feld = Gtk.DrawingArea(content_width=32, content_height=32, valign=Gtk.Align.CENTER)
+        feld.set_draw_func(self.farbfeld_zeichnen, hexwert)
+        farbzeile.add_suffix(feld)
+        gruppe.add(farbzeile)
+        for schluessel, liste in (("gesinnung", GESINNUNGEN), ("protokoll", PROTOKOLLE),
+                                  ("energie", ENERGIE), ("faehigkeit", FAEHIGKEITEN),
+                                  ("schwaeche", SCHWAECHEN)):
+            gruppe.add(Adw.ActionRow(title=self.t(schluessel),
+                                     subtitle=self.w(liste[p[schluessel]])))
+        wert = p["kompatibel"]
+        kompatibel = Adw.ActionRow(title=self.t("kompatibel"),
+                                   subtitle=self.t("antwort42") if wert == 42 else "")
+        prozent = Gtk.Label(label=f"{wert} %")
+        prozent.add_css_class("title-3")
+        kompatibel.add_suffix(prozent)
+        gruppe.add(kompatibel)
+        box.append(gruppe)
+
+        frage = Gtk.Label(label=self.t("frage"))
+        frage.add_css_class("heading")
+        box.append(frage)
+        raster = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True,
+                          halign=Gtk.Align.FILL)
+        self.wertknoepfe = []
+        for n in range(1, 11):
+            k = Gtk.Button(label=str(n))
+            k.add_css_class("circular")
+            k.connect("clicked", self.bewerten, n)
+            raster.attach(k, (n - 1) % 5, (n - 1) // 5, 1, 1)
+            self.wertknoepfe.append(k)
+        box.append(raster)
+        self.antwort = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER)
+        box.append(self.antwort)
+        self.schnitt = Gtk.Label()
+        self.schnitt.add_css_class("dim-label")
+        box.append(self.schnitt)
+        if p["bewertung"] is not None:
+            self.bewertung_zeigen(p["bewertung"])
+
+        box.append(self.grosser_knopf(self.t("erneut"), self.scan_starten))
+
+    def ansicht_info(self):
+        box = self.spalte()
+        text = Gtk.Label(label=self.t("info_text"), wrap=True, xalign=0)
+        box.append(text)
+        geraet, system, kernel, root = systemangaben()
+        gruppe = Adw.PreferencesGroup()
+        for titel, wert in ((self.t("geraet"), geraet), (self.t("system"), system),
+                            (self.t("kernel"), kernel),
+                            (self.t("root"), self.t("root_ja") if root else self.t("root_nein")),
+                            (self.t("quelle"), os.path.realpath(__file__))):
+            zeile = Adw.ActionRow(title=titel, subtitle=wert)
+            zeile.set_subtitle_selectable(True)
+            gruppe.add(zeile)
+        box.append(gruppe)
+        ziel = "ergebnis" if self.profil else "start"
+        box.append(self.grosser_knopf(self.t("zurueck"), lambda *_: self.zeige(ziel), betont=False))
+
+    # Bausteine
+    def grosser_knopf(self, text, aktion, betont=True):
+        k = Gtk.Button(label=text, halign=Gtk.Align.CENTER)
+        k.add_css_class("pill")
+        if betont:
+            k.add_css_class("suggested-action")
+        k.connect("clicked", aktion)
+        return k
+
+    def radar(self, scannt):
+        flaeche = Gtk.DrawingArea(content_width=260, content_height=260, halign=Gtk.Align.CENTER)
+        flaeche.set_draw_func(self.radar_zeichnen, scannt)
+        self.radarflaeche = flaeche
+        return flaeche
+
+    # Ablauf
+    def scan_starten(self, *_):
+        self.profil = neues_profil()
+        self.punkte = [(random.uniform(0, 2 * math.pi), random.uniform(0.2, 0.9))
+                       for _ in range(5)]
+        self.zeige("scan")
+
+    def scan_schritt(self, widget, uhr):
+        vergangen = time.monotonic() - self.scan_beginn
+        anteil = min(vergangen / SCANDAUER, 1.0)
+        self.winkel = vergangen * 4.0
+        self.fortschritt.set_fraction(anteil)
+        nr = min(int(anteil * len(SCANZEILEN)), len(SCANZEILEN) - 1)
+        self.scanzeile.set_label(self.w(SCANZEILEN[nr]))
+        self.radarflaeche.queue_draw()
+        if anteil >= 1.0:
+            self.tick = None
+            GLib.idle_add(self.zeige, "ergebnis")
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    def bewerten(self, knopf, wert):
+        self.profil["bewertung"] = wert
+        bewertung_speichern(wert)
+        self.bewertung_zeigen(wert)
+
+    def bewertung_zeigen(self, wert):
+        for n, k in enumerate(self.wertknoepfe, start=1):
+            k.set_sensitive(False)
+            if n == wert:
+                k.add_css_class("suggested-action")
+        for grenze, de, en in ANTWORTEN:
+            if wert <= grenze:
+                self.antwort.set_label(de if self.sprache == "de" else en)
+                break
+        liste = bewertungen_laden()
+        if liste:
+            schnitt = sum(e["bewertung"] for e in liste) / len(liste)
+            s = f"{schnitt:.1f}".replace(".", ",") if self.sprache == "de" else f"{schnitt:.1f}"
+            self.schnitt.set_label(self.t("schnitt").format(n=len(liste), s=s))
+
+    # Zeichnen
+    def radar_zeichnen(self, flaeche, cr, breite, hoehe, scannt):
+        mx, my = breite / 2, hoehe / 2
+        r = min(breite, hoehe) / 2 - 4
+        gruen = (0.2, 1.0, 0.4)
+        cr.set_source_rgba(0.02, 0.08, 0.04, 1)
+        cr.arc(mx, my, r, 0, 2 * math.pi)
+        cr.fill()
+        cr.set_line_width(1.5)
+        cr.set_source_rgba(*gruen, 0.35)
+        for anteil in (0.33, 0.66, 1.0):
+            cr.arc(mx, my, r * anteil, 0, 2 * math.pi)
+            cr.stroke()
+        cr.move_to(mx - r, my)
+        cr.line_to(mx + r, my)
+        cr.move_to(mx, my - r)
+        cr.line_to(mx, my + r)
+        cr.stroke()
+        if not scannt:
+            cr.set_source_rgba(*gruen, 0.8)
+            cr.arc(mx, my, 5, 0, 2 * math.pi)
+            cr.fill()
+            return
+        winkel = self.winkel % (2 * math.pi)
+        for i in range(24):  # Nachleuchten hinter dem Zeiger
+            a = winkel - i * 0.03
+            cr.set_source_rgba(*gruen, 0.25 * (1 - i / 24))
+            cr.move_to(mx, my)
+            cr.arc(mx, my, r, a - 0.03, a)
+            cr.close_path()
+            cr.fill()
+        cr.set_source_rgba(*gruen, 0.9)
+        cr.set_line_width(2)
+        cr.move_to(mx, my)
+        cr.line_to(mx + r * math.cos(winkel), my + r * math.sin(winkel))
+        cr.stroke()
+        for a, abstand in self.punkte:
+            seit = (winkel - a) % (2 * math.pi)
+            helligkeit = max(0.0, 1 - seit / 3)
+            if helligkeit > 0:
+                cr.set_source_rgba(*gruen, helligkeit)
+                cr.arc(mx + r * abstand * math.cos(a), my + r * abstand * math.sin(a),
+                       5, 0, 2 * math.pi)
+                cr.fill()
+
+    def wesen_zeichnen(self, flaeche, cr, breite, hoehe):
+        raster = self.profil["wesen"]
+        rot, gruen, blau = farbe_rgb(FARBEN[self.profil["farbe"]][2])
+        zelle = min(breite / 7, hoehe / 8)
+        x0 = (breite - 7 * zelle) / 2
+        y0 = (hoehe - 8 * zelle) / 2
+        for z, reihe in enumerate(raster):
+            for s, voll in enumerate(reihe):
+                if not voll:
+                    continue
+                x, y = x0 + s * zelle, y0 + z * zelle
+                runde_ecken(cr, x + 1, y + 1, zelle - 2, zelle - 2, zelle * 0.2)
+                cr.set_source_rgb(rot * 0.85, gruen * 0.85, blau * 0.85)
+                cr.fill_preserve()
+                cr.set_source_rgb(rot * 0.5, gruen * 0.5, blau * 0.5)
+                cr.set_line_width(1.5)
+                cr.stroke()
+        for s in (1, 5):  # Augen
+            x = x0 + (s + 0.5) * zelle
+            y = y0 + 2.6 * zelle
+            cr.set_source_rgb(1, 1, 1)
+            cr.arc(x, y, zelle * 0.42, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgb(0.05, 0.05, 0.08)
+            cr.arc(x + zelle * 0.1, y + zelle * 0.05, zelle * 0.2, 0, 2 * math.pi)
+            cr.fill()
+
+    def farbfeld_zeichnen(self, flaeche, cr, breite, hoehe, hexwert):
+        runde_ecken(cr, 1, 1, breite - 2, hoehe - 2, 8)
+        cr.set_source_rgb(*farbe_rgb(hexwert))
+        cr.fill_preserve()
+        cr.set_source_rgba(0, 0, 0, 0.3)
+        cr.set_line_width(1)
+        cr.stroke()
+
+
+class Anwendung(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+
+    def do_activate(self):
+        fenster = self.props.active_window or Fenster(self)
+        fenster.present()
+
+
+if __name__ == "__main__":
+    Anwendung().run(None)
