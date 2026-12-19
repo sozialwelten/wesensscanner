@@ -1,0 +1,44 @@
+.TH WESENSSCANNER 1 "Dezember 2026" "wesensscanner" "Wesensscanner"
+.nh
+.SH NAME
+wesensscanner \- das Gegenüber scannen und ein zufälliges Wesensprofil zeigen
+.SH ÜBERSICHT
+.B wesensscanner
+.SH BESCHREIBUNG
+.B wesensscanner
+ist eine Spaß-App für Linux-Phones mit GTK 4 und libadwaita. Der Knopf
+.B Gegenüber scannen
+startet einen Scan von knapp vier Sekunden mit Radar, Statuszeilen und Ton.
+Danach erscheint ein zufällig gewürfeltes Wesensprofil: ein Pixelwesen in der
+Lieblingsfarbe, Wesensklasse, Lieblingsfarbe, Gesinnung, Lieblingsprotokoll,
+Energiequelle, Spezialfähigkeit, Schwachstelle und Kompatibilität in Prozent.
+.PP
+Unter dem Profil lässt sich die Genauigkeit des Scans von 1 bis 10 bewerten.
+Die App speichert jede Bewertung und zeigt den Durchschnitt aller bisherigen.
+.PP
+Oben links wechselt die Sprache zwischen Deutsch und Englisch. Oben rechts
+schaltet der Lautsprecher den Ton aus und wieder an, die Wahl bleibt
+gespeichert. Der Knopf daneben öffnet die Seite
+.BR "Wie funktioniert das?" ,
+die offen sagt, dass alles Zufall ist, und Gerät, System, Kernel, Root-Zugriff
+und den Quelltext nennt.
+.PP
+Nichts verlässt das Gerät. Grafiken und Klänge erzeugt das Programm selbst.
+.SH DATEIEN
+.TP
+.B ~/.local/share/wesensscanner/bewertungen.json
+alle Bewertungen mit Zeitpunkt
+.TP
+.B ~/.local/share/wesensscanner/einstellungen.json
+ob der Ton an ist
+.TP
+.B ~/.cache/wesensscanner/
+die erzeugten Klänge als WAV-Dateien
+.SH VORAUSSETZUNGEN
+Python 3 mit PyGObject, GTK 4 und libadwaita. Für Ton eines der Programme
+.BR paplay ,
+.B pw\-play
+oder
+.BR aplay .
+.SH SIEHE AUCH
+https://github.com/sozialwelten/wesensscanner

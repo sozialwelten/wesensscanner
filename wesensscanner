@@ -21,6 +21,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 APP_ID = "de.sozialwelten.Wesensscanner"
+REPO = "https://github.com/sozialwelten/wesensscanner"
 BEWERTUNGEN = os.path.join(GLib.get_user_data_dir(), "wesensscanner", "bewertungen.json")
 EINSTELLUNGEN = os.path.join(GLib.get_user_data_dir(), "wesensscanner", "einstellungen.json")
 KLAENGE = os.path.join(GLib.get_user_cache_dir(), "wesensscanner")
@@ -605,7 +606,8 @@ class Fenster(Adw.ApplicationWindow):
         for titel, wert in ((self.t("geraet"), geraet), (self.t("system"), system),
                             (self.t("kernel"), kernel),
                             (self.t("root"), self.t("root_ja") if root else self.t("root_nein")),
-                            (self.t("quelle"), os.path.realpath(__file__))):
+                            (self.t("quelle"), os.path.realpath(__file__)),
+                            ("GitHub", REPO)):
             zeile = Adw.ActionRow(title=titel, subtitle=wert)
             zeile.set_subtitle_selectable(True)
             gruppe.add(zeile)
